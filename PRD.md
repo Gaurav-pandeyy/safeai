@@ -19,6 +19,7 @@ A small FastAPI service for simulated wallets denominated in Indian paise. It de
 - `POST /accounts/{account_id}/deposits` — operator only. Deposit a positive integer amount of paise.
 - `GET /accounts/{account_id}/balance` — wallet owner only. Return the balance in paise.
 - `POST /accounts/{account_id}/transfers` — wallet owner only. Transfer a positive integer amount of paise to a destination account. Reject self-transfers and missing accounts.
+- `DELETE /accounts/{account_id}` closes a zero-balance wallet owned by the caller. Closed wallets keep their ledger and reject deposits, transfers, and new owner sign-ins.
 - `GET /health` — liveness only, with no database details or secrets.
 
 Amounts are JSON integers in paise. Zero, negative, fractional, boolean, malformed, and unreasonably large amounts are rejected. Session tokens use the Authorization header. The two sign-in routes receive the operator or owner credential in the X-Sign-In-Credential header. Responses never include stored token hashes. Errors use stable status codes and generic messages without stack traces or SQL details.
@@ -43,7 +44,7 @@ Deposits and transfers append immutable ledger entries in the same transaction a
 
 ## Idempotency
 
-Idempotency keys for deposits and transfers are a stretch goal. They are excluded from v1 to keep the take-home small. If time permits, add them with unique per-operation keys and tests proving retries do not apply twice.
+Deposits and transfers accept an optional `Idempotency-Key` header (1–128 characters). Successful responses are stored in the same transaction as the balance and ledger updates. Replaying a key with the same request returns the original response; reusing it with a different request returns `409`. Keys are scoped by operation and wallet. Requests without a key retain the original behavior.
 
 ## Storage and deployment
 

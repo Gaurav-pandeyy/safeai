@@ -87,11 +87,11 @@ def sign_in_owner(account_id: str, response: Response, credential: SignInCredent
     with transaction() as connection:
         # Upgrade a verified legacy credential without changing the owner's token.
         connection.execute(
-            "UPDATE accounts SET token_hash = ? WHERE id = ? AND token_hash = ?",
+            "UPDATE accounts SET token_hash = ? WHERE id = ? AND token_hash = ? AND closed_at IS NULL",
             (digest, account_id, legacy_token_digest(credential)),
         )
         account = connection.execute(
-            "SELECT 1 FROM accounts WHERE id = ? AND token_hash = ?",
+            "SELECT 1 FROM accounts WHERE id = ? AND token_hash = ? AND closed_at IS NULL",
             (account_id, digest),
         ).fetchone()
         if account is None:

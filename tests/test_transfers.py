@@ -81,3 +81,38 @@ def test_missing_destination_rolls_back_debit(client, create_wallet, operator_he
 
     assert transfer.status_code == 404
     assert client.get(f"{account_url}/balance", headers=owner).json()["balance_paise"] == 100
+
+
+def test_idempotent_transfer_replays_transfer_id_and_does_not_move_twice(client, create_wallet, operator_headers):
+    source, destination = create_wallet(), create_wallet()
+    client.post(f"/accounts/{source['account_id']}/deposits", headers=operator_headers, json={"amount_paise": 100})
+    url = f"/accounts/{source['account_id']}/transfers"
+    headers = {"Authorization": f"Bearer {source['session_token']}", "Idempotency-Key": "transfer-once"}
+    body = {"destination_account_id": destination["account_id"], "amount_paise": 60}
+    first = client.post(url, headers=headers, json=body)
+    replay = client.post(url, headers=headers, json=body)
+    assert first.json() == replay.json()
+    assert client.get(f"/accounts/{source['account_id']}/balance", headers=headers).json()["balance_paise"] == 40
+    dest_headers = {"Authorization": f"Bearer {destination['session_token']}"}
+    assert client.get(f"/accounts/{destination['account_id']}/balance", headers=dest_headers).json()["balance_paise"] == 60
+
+
+def test_concurrent_same_key_transfer_is_applied_once(client, create_wallet, operator_headers):
+    source, destination = create_wallet(), create_wallet()
+    client.post(f"/accounts/{source['account_id']}/deposits", headers=operator_headers, json={"amount_paise": 100})
+    url = f"/accounts/{source['account_id']}/transfers"
+    headers = {"Authorization": f"Bearer {source['session_token']}", "Idempotency-Key": "same-transfer"}
+    body = {"destination_account_id": destination["account_id"], "amount_paise": 60}
+
+    def transfer(_):
+        response = client.post(url, headers=headers, json=body)
+        return response.status_code, response.json()
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(executor.map(transfer, range(4)))
+    assert all(status == 200 for status, _ in results)
+    assert len({result["transfer_id"] for _, result in results}) == 1
+    owner = {"Authorization": f"Bearer {source['session_token']}"}
+    dest_owner = {"Authorization": f"Bearer {destination['session_token']}"}
+    assert client.get(f"/accounts/{source['account_id']}/balance", headers=owner).json()["balance_paise"] == 40
+    assert client.get(f"/accounts/{destination['account_id']}/balance", headers=dest_owner).json()["balance_paise"] == 60

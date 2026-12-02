@@ -8,7 +8,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
     token_hash TEXT NOT NULL UNIQUE,
-    balance_paise BIGINT NOT NULL DEFAULT 0 CHECK (balance_paise >= 0)
+    balance_paise BIGINT NOT NULL DEFAULT 0 CHECK (balance_paise >= 0),
+    closed_at TEXT
 );
 CREATE TABLE IF NOT EXISTS ledger (
     id __LEDGER_ID__,
@@ -18,6 +19,14 @@ CREATE TABLE IF NOT EXISTS ledger (
     created_at __TIMESTAMP__ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS ledger_account_id ON ledger(account_id);
+CREATE TABLE IF NOT EXISTS idempotency_requests (
+    scope TEXT NOT NULL,
+    key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    response_status INTEGER NOT NULL,
+    response_body TEXT NOT NULL,
+    PRIMARY KEY (scope, key)
+);
 """
 SESSION_SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -121,3 +130,9 @@ def initialize_database() -> None:
             schema += SESSION_SCHEMA
         for statement in schema.strip().rstrip(";").split(";"):
             connection.execute(statement)
+        if isinstance(connection, PostgresConnection):
+            connection.execute("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS closed_at TEXT")
+        else:
+            columns = connection.execute("PRAGMA table_info(accounts)").fetchall()
+            if not any(column[1] == "closed_at" for column in columns):
+                connection.execute("ALTER TABLE accounts ADD COLUMN closed_at TEXT")

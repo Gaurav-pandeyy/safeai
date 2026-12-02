@@ -62,13 +62,16 @@ The function initializes its schema on the first successful invocation. For a ne
 - `POST /accounts/{account_id}/deposits` deposits integer paise. Operator session required.
 - `GET /accounts/{account_id}/balance` reads a balance. That wallet's owner session required.
 - `POST /accounts/{account_id}/transfers` transfers integer paise. Source wallet's owner session required.
+- `DELETE /accounts/{account_id}` closes an empty wallet and retains its ledger. Owner session required. A wallet with funds returns `409`.
 
 Send the sign-in credential in the `X-Sign-In-Credential` header on the session endpoints. Send the resulting session token as a bearer token to the protected endpoints. Example request bodies are `{"amount_paise": 500}` for deposits and `{"destination_account_id": "...", "amount_paise": 200}` for transfers.
 
+Clients should send an `Idempotency-Key` header on deposits and transfers and reuse that same key when retrying the same request. Successful responses are saved with the balance update in the database transaction. A replay returns the original response; reusing a key for a different request returns `409`. Keys are scoped per wallet and operation. Requests without a key retain the original at-least-once behavior.
+
 ## What I would change
 
-I would add idempotency keys for deposits and transfers so clients can safely retry when a response times out.
+I would add a ledger reconciliation check that detects a balance and ledger total that drift apart.
 
 ## Limits
 
-All balances are simulated. This service does not integrate with payment providers or handle real money. V1 does not implement idempotency keys.
+All balances are simulated. This service does not integrate with payment providers or handle real money.
